@@ -32,6 +32,16 @@ from .keyboards import main_menu_kb
 
 # ================= SCHEDULER JOBS =================
 
+# Сайт обленерго біля півночі іноді кілька хвилин віддає нестабільні/застарілі
+# дані для "сьогодні" (бачили на практиці: 00:00 — одна версія, 00:10 — інша).
+# Щоб не слати користувачам по два суперечливих пуші поспіль, перші хвилини
+# нового дня тихо оновлюємо базу, але пушів не шлемо — даємо сайту стабілізуватись.
+MIDNIGHT_SETTLE_MINUTES = 30
+
+
+def _in_midnight_settle_window(now_dt: datetime) -> bool:
+    return now_dt.hour == 0 and now_dt.minute < MIDNIGHT_SETTLE_MINUTES
+
 
 async def broadcast_tomorrow_poll(app: Application):
     now_dt = datetime.now(TZ)
@@ -181,7 +191,7 @@ async def broadcast_today_changes(app: Application):
             if sub.today_day != today:
                 already_known = (sub.tomorrow_day == today) and (sub.tomorrow_fingerprint == fp)
 
-                if already_known or not full_intervals:
+                if already_known or not full_intervals or _in_midnight_settle_window(now_dt):
                     db_set_today_memory(*save_args)
                     continue
 
@@ -205,6 +215,11 @@ async def broadcast_today_changes(app: Application):
 
             # якщо зміни тільки в минулих слотах — НЕ пушимо, але оновлюємо базу, щоб не зациклювало
             if not future_changed_only(row_states, sub.today_states, now_dt):
+                db_set_today_memory(*save_args)
+                continue
+
+            # вікно стабілізації біля півночі — оновлюємо базу, пуш не шлемо
+            if _in_midnight_settle_window(now_dt):
                 db_set_today_memory(*save_args)
                 continue
 
