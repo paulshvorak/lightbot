@@ -45,6 +45,7 @@ from ..keyboards import after_add_kb, all_queues_kb, first_menu_kb, main_menu_kb
 # ================= TELEGRAM HANDLERS (user-facing) =================
 
 _last_now: dict[int, float] = {}
+_last_now_text: dict[int, str] = {}  # останній показаний текст "Зараз" — щоб знати, чи дійсно щось змінилось
 _LAST_NOW_TTL_SEC = 3600  # набагато більше за кулдаун — просто щоб не накопичувалось вічно
 MAX_LABEL_LEN = 24
 
@@ -53,6 +54,7 @@ def _prune_last_now(now: float) -> None:
     stale = [chat_id for chat_id, ts in _last_now.items() if now - ts > _LAST_NOW_TTL_SEC]
     for chat_id in stale:
         del _last_now[chat_id]
+        _last_now_text.pop(chat_id, None)
 
 
 async def _safe_answer(q: CallbackQuery, text: Optional[str] = None, show_alert: bool = False) -> None:
@@ -347,15 +349,14 @@ async def on_menu_now(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text = "\n\n".join(blocks)
         plain_text = "\n\n".join(plain_blocks)
 
-        # якщо нічого не змінилось — показуємо "Актуально" і виходимо
-        # (q.message.text завжди plain, без HTML-тегів, тому порівнюємо з plain_text)
-        msg = q.message
-        if msg and msg.text == plain_text:
+        # якщо нічого не змінилось від попереднього показу — просто попап, без нового повідомлення
+        if _last_now_text.get(chat_id) == plain_text:
             await _safe_answer(q, "✅ Актуально")
             return
 
         await _safe_answer(q)
-        await _safe_edit_text(q, text, reply_markup=main_menu_kb(), parse_mode="HTML")
+        _last_now_text[chat_id] = plain_text
+        await context.bot.send_message(chat_id, text, reply_markup=main_menu_kb(), parse_mode="HTML")
 
     except BadRequest as e:
         log.warning("Telegram BadRequest in on_menu_now: %s", e)
