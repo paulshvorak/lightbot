@@ -1,11 +1,12 @@
 import sqlite3
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import List, Optional
 
 from telegram import Update
 
-from .config import DB_PATH, log
+from .config import DB_PATH, TZ, log
 
 # ================= DATABASE =================
 
@@ -399,22 +400,26 @@ def db_users_stats_by_day(days: int = 14) -> tuple[int, list[tuple[str, int]]]:
     """
     Повертає:
     - total_users
-    - список (day, count) за останні N днів
+    - список (day, count) за останні N ПОВНИХ днів (в таймзоні бота, TZ),
+      від півночі дня "N днів тому" — щоб жоден день у списку не був обрізаний.
     """
+    today_start = datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    cutoff_ts = int((today_start - timedelta(days=days - 1)).timestamp())
+
     with db_connect() as con:
         total = con.execute(
             "SELECT COUNT(*) FROM users WHERE created_at IS NOT NULL"
         ).fetchone()[0]
 
         rows = con.execute("""
-            SELECT
-              date(created_at, 'unixepoch', 'localtime') AS day,
-              COUNT(*) AS cnt
-            FROM users
-            WHERE created_at IS NOT NULL
-              AND created_at >= strftime('%s','now', ?)
-            GROUP BY day
-            ORDER BY day DESC
-        """, (f"-{days} days",)).fetchall()
+            SELECT created_at FROM users
+            WHERE created_at IS NOT NULL AND created_at >= ?
+        """, (cutoff_ts,)).fetchall()
 
-    return int(total), [(row["day"], int(row["cnt"])) for row in rows]
+    counts: dict[str, int] = {}
+    for row in rows:
+        day = datetime.fromtimestamp(row["created_at"], TZ).strftime("%Y-%m-%d")
+        counts[day] = counts.get(day, 0) + 1
+
+    by_day = sorted(counts.items(), key=lambda kv: kv[0], reverse=True)
+    return int(total), by_day
