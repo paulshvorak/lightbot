@@ -12,8 +12,6 @@ from ..db import (
     db_connect,
     db_delete_user,
     db_get_last_user,
-    db_referral_top,
-    db_referral_totals,
     db_users_stats_by_day,
     touch_from_update,
 )
@@ -153,17 +151,6 @@ async def admin_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
         for button_key, today_cnt, total_cnt in known_clicks:
             label = BUTTON_LABELS[button_key]
             lines.append(f"{label}: сьогодні {today_cnt}, всього {total_cnt}")
-
-    referral_total, referral_activated = db_referral_totals()
-    top_referrers = db_referral_top(limit=5)
-
-    lines.append("")
-    lines.append(f"📤 Прийшли через «Поділитись»: {referral_total} (обрали чергу: {referral_activated})")
-    if top_referrers:
-        lines.append("Топ рефералів:")
-        for chat_id, username, total_cnt, activated_cnt in top_referrers:
-            uname = f"@{username}" if username else str(chat_id)
-            lines.append(f"{uname}: {total_cnt} (активних: {activated_cnt})")
 
     text = "\n".join(lines)
 
